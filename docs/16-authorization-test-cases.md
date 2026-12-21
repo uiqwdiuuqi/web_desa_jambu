@@ -1,6 +1,6 @@
 # Kasus Uji Otorisasi
 
-Dokumen ini adalah kriteria uji untuk tahap implementasi nanti; belum ada test code yang dibuat.
+Dokumen ini berisi kriteria uji otorisasi. Sebagian skenario telah memiliki cakupan test di direktori `tests/`; skenario yang belum memiliki test tetap menjadi kriteria yang perlu ditinjau. Keberadaan beberapa test tidak berarti seluruh skenario dalam dokumen ini telah diuji.
 
 | ID | Kondisi | Hasil yang diharapkan |
 |---|---|---|

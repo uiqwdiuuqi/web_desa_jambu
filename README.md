@@ -423,7 +423,7 @@ Dokumentasi perencanaan, keputusan teknis, dan rancangan sistem tersedia di dire
 
 Dokumen tersebut merupakan referensi perencanaan dan keputusan proyek. Jika terdapat perbedaan antara dokumentasi lama dan implementasi aktual, lakukan pemeriksaan serta pembaruan dokumentasi sebelum menjadikannya acuan pengembangan.
 
-**Catatan penyelarasan:** [07 - Database Planning](docs/07-database-planning.md) dan [15 - Final Decisions](docs/15-final-decisions.md) memuat pernyataan bahwa migration belum dibuat. File migration proyek kini tersedia di `database/migrations/`, sehingga bagian tersebut perlu diselaraskan. Isi dokumentasi lain tetap merupakan rancangan atau keputusan dan tidak dengan sendirinya membuktikan implementasi fitur.
+**Catatan penyelarasan:** Dokumen perencanaan database dan keputusan akhir membedakan rancangan konseptual, file migration yang tersedia, dan penerapan pada database runtime. Keberadaan migration tidak membuktikan bahwa migration telah dijalankan.
 
 ---
 
