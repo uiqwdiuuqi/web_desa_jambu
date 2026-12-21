@@ -1,13 +1,13 @@
 # Keputusan Database dan Media
 
-Dokumen ini adalah rancangan konseptual untuk Prompt 03; bukan schema SQL atau migration. Target basis data MySQL/MariaDB.
+Dokumen ini adalah rancangan konseptual; bukan schema SQL atau migration. Aturan dan invariant di dalamnya merupakan keputusan desain, bukan bukti bahwa seluruh perilaku telah diterapkan. Target basis data MySQL/MariaDB. File migration implementasi tersedia di `database/migrations/`, tetapi keberadaannya tidak membuktikan migration telah diterapkan pada database runtime; kondisi database runtime belum diverifikasi.
 
 ## Aturan umum
 - Primary key BIGINT unsigned auto-increment; foreign key menggunakan tipe yang sama.
 - Timestamps created_at/updated_at pada tabel yang berubah; event audit memakai created_at.
 - Unique: users.email, roles.slug, user_roles(user_id, role_id), slug per modul, tags.slug, categories.slug, homepage_sections.section_key, settings.key; join table memakai unique pair.
 - Index FK, status+published_at, announcements.valid_until, agendas.starts_at, assignment recipient/status, dan content type/id.
-- FK historis memakai RESTRICT/NO ACTION; cascade hanya untuk join murni yang aman. Konten diarsipkan, user dinonaktifkan, log append-only. Media baru dipurge setelah pemeriksaan referensi, backup, dan retensi.
+- FK historis dirancang memakai RESTRICT/NO ACTION; cascade hanya untuk join murni yang aman. Konten direncanakan diarsipkan dan user dinonaktifkan. Log append-only serta purge media setelah pemeriksaan referensi, backup, dan retensi adalah kebijakan desain; mekanisme penegakannya belum seluruhnya diverifikasi.
 - Role tetap tiga jenis dan policy ditetapkan dalam kode; tidak ada role bebas atau tabel permissions dinamis. Multi-role lewat user_roles. Izin efektif gabungan; super admin guard selalu diperiksa backend.
 - User/role assignments memakai created/updated timestamps dan assigned_by. Penetapan role, publikasi, assignment, serta perubahan homepage dicatat.
 
@@ -36,7 +36,7 @@ Semua entitas menggunakan id PK kecuali pivot murni. Kolom umum yang berulang di
 | pages | title/slug/body/status/author/reviewer FK | slug unique; status index |
 | media | disk/path, original_name_safe, MIME, size, uploader_id FK, alt/caption, visibility/status, rights/source | disk+path unique; MIME/size indexed if needed |
 | settings | key/value validated, updated_by FK users nullable, media_id FK nullable for logo/media settings | key unique; no secrets |
-| activity_logs | actor_id FK users nullable, action, subject_type/id, safe metadata, created_at | actor/action/time indexes; append-only |
+| activity_logs | actor_id FK users nullable, action, subject_type/id, safe metadata, created_at | actor/action/time indexes; kebijakan append-only |
 | content_revisions | content_type/id allowlist, revision_number, snapshot, created_by FK users, status, created_at, published_by FK users nullable | unique type+id+revision |
 | content_assignments | content_type/id allowlist, assigned_by/assigned_to FK users, status, assigned_at, due_at nullable | target/recipient/status indexes |
 | homepage_sections | fixed section_key, updated_by FK nullable, published_revision_id FK content_revisions nullable until first publish | section_key unique; published_revision_id nullable unique FK; pointer index |
@@ -110,14 +110,32 @@ erDiagram
 Relasi user-role memakai user_roles dengan FK user_id, role_id, dan assigned_by; assigned_by nullable hanya pada bootstrap Super Admin pertama. Relasi konten-media memakai FK langsung/pivot khusus. content_type/content_id pada CONTENT_REVISIONS, CONTENT_ASSIGNMENTS, dan subject ACTIVITY_LOGS adalah polymorphic terbatas tanpa FK universal. Validasi target dengan allowlist model, pemeriksaan record di backend, dan transaksi untuk perubahan.
 
 ## Penghapusan dan histori
-Content is archived, not routinely hard-deleted. Users are deactivated; role assignment changes are logged. Draft deletion is restricted and audited. Media deletion checks references and retention. content_revisions preserves snapshots; activity_logs records actor, action, time, and safe metadata. No citizen applications, NIK/KK, payment, tracking, or digital complaints tables.
+Content is intended to be archived rather than routinely hard-deleted. Users are intended to be deactivated; role assignment changes are logged by the application. Restricting and auditing draft deletion, and checking media references and retention before deletion, are design policies; enforcement is not guaranteed by the database structure described here. content_revisions is designed to preserve snapshots; activity_logs records actor, action, time, and safe metadata. No citizen applications, NIK/KK, payment, tracking, or digital complaints tables are defined in this design.
 
 ## Media
 Initial allowlist: JPEG/PNG/WebP images and PDF public documents; verify actual MIME and extension. Provisional cap: 5 MB image, 10 MB PDF, pending hosting approval. No direct video upload MVP. Random storage names; private drafts outside webroot; only approved public copies served publicly. Require appropriate alt/caption and publication rights; reject active/executable formats. These details remain provisional until hosting is selected.
 
+## Perbandingan Rancangan dengan Implementasi Migration
+
+Bagian ini membandingkan rancangan konseptual di atas dengan struktur yang didefinisikan oleh file migration dan model yang diperiksa. Perbandingan ini tidak menyatakan migration sudah dijalankan pada database runtime.
+
+| Area | Rancangan dan implementasi yang ditemukan |
+|---|---|
+| News | Rancangan menyebut tanggal berlaku/publikasi. Migration berita mendefinisikan `published_at`; kolom `valid_from` dan `valid_until` tidak ditemukan pada migration yang diperiksa. |
+| Announcements | Migration awal mendefinisikan isi, prioritas, masa berlaku, status, dan publikasi. Migration lanjutan `2026_12_17_180247_add_publication_fields_to_announcements_table.php` menambahkan `slug`, `summary`, `published_revision_id`, serta tabel `announcement_revision_media`. |
+| Services | Migration memakai `author_id`, `reviewer_id`, dan `verified_by`; tidak mendefinisikan kolom editor/admin terpisah. Penugasan konten berada pada tabel `content_assignments` dengan target `content_type`/`content_id`, bukan FK langsung pada tabel `services`. |
+| Settings | Nama kolom aktual pada migration dan model adalah `setting_key`, bukan `key`. Nilainya disimpan pada kolom `value`. |
+| Activity log | `append-only` adalah kebijakan desain. Migration dan model `ActivityLog` yang diperiksa memvalidasi aktor/subjek serta metadata, tetapi tidak menunjukkan mekanisme yang mencegah update atau delete log. Karena itu sifat append-only belum dapat dianggap dijamin oleh database/model. |
+| Penghapusan draft | Pembatasan dan pencatatan penghapusan draft merupakan aturan desain. Migration/model yang diperiksa tidak menunjukkan constraint database yang menjamin aturan tersebut atau hook penghapusan pada `ContentRevision`; jangan menyatakannya sebagai jaminan database. |
+| Media | Migration memberi indeks pada `mime_type`. Indeks pada `size_bytes` tidak ditemukan pada migration yang diperiksa. |
+| Seeder | `DatabaseSeeder` memanggil `RoleSeeder`, yang membuat/memperbarui tiga role sistem. Seeder tersebut tidak membuat akun Super Admin atau data konten desa. |
+| Soft delete, archive, dan nonaktif | Kolom `deleted_at` dan trait `SoftDeletes` tidak ditemukan pada migration/model yang diperiksa. Implementasi memakai status arsip pada konten dan `is_active` pada user; ini berbeda dari soft delete. |
+
+Perbedaan di atas mencatat implementasi saat ini tanpa mengganti keputusan konseptual yang masih berlaku. Aturan lifecycle, indeks opsional, dan kebutuhan yang belum tercermin dalam migration tetap merupakan keputusan desain sampai implementasi atau persetujuannya dikonfirmasi.
+
 ## Nullability, FK, indexes, and lifecycle
 
-Semua PK NOT NULL. created_at/updated_at NOT NULL pada tabel mutable; event audit memakai created_at. FK memakai tipe sama. Default penghapusan FK adalah RESTRICT; CASCADE hanya untuk join murni. User dinonaktifkan, konten diarsipkan, dan log append-only.
+Semua PK NOT NULL dalam rancangan. created_at/updated_at NOT NULL pada tabel mutable; event audit memakai created_at. FK memakai tipe sama. Default penghapusan FK dirancang RESTRICT; CASCADE hanya untuk join murni. User direncanakan dinonaktifkan dan konten diarsipkan. Kebijakan log append-only bukan jaminan enforcement database/model yang diperiksa.
 
 | Entitas/field | Wajib/nullability dan FK | Unique/index | Hapus/arsip |
 |---|---|---|---|
@@ -143,7 +161,7 @@ Semua PK NOT NULL. created_at/updated_at NOT NULL pada tabel mutable; event audi
 | pages | author wajib; reviewer nullable sampai review; slug/title/body boleh belum lengkap saat Draft | unique slug/status index | Arsip |
 | media | disk/path/MIME/size/uploader_id NOT NULL; caption/alt nullable; visibilitas/status NOT NULL | disk+path unique; MIME/size index bila diperlukan | Private sampai disetujui; purge setelah referensi/retensi/backup dicek |
 | settings | key NOT NULL unique; value nullable/tervalidasi; updated_by FK nullable saat bootstrap | key unique | Tidak menyimpan rahasia; perubahan diaudit |
-| activity_logs | action/time NOT NULL; actor nullable hanya untuk sistem/bootstrap; metadata aman nullable | actor/action/time index | Append-only |
+| activity_logs | action/time NOT NULL; actor nullable hanya untuk sistem/bootstrap; metadata aman nullable | actor/action/time index | Kebijakan append-only; enforcement belum terverifikasi |
 | content_revisions | target/revision_number/snapshot/status/created_by NOT NULL; status hanya Draft, Pending Review, Revision Required, Published, Archived; published_by/published_at null sampai Published | unique target+revision; target/status index | Simpan snapshot; status Archived, jangan hapus rutin |
 | content_assignments | target, assigned_by, assigned_to, status, assigned_at NOT NULL; due_at nullable | target/recipient/status index | Cancel/complete dan simpan audit |
 | homepage_sections | fixed section_key NOT NULL unique; published_revision_id nullable sampai pertama publish FK revisions; updated_by nullable sebelum diedit | key unique; pointer unique FK index | Pertahankan row section; versi lewat revisions |
